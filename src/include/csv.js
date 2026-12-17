@@ -150,8 +150,10 @@ WMEAC.buildInlineClosureUI = function (closure, action)
 
         WMEAC.log("Now select segments...");
         var segs = WMEAC.segmentsIDsToSegments(closure.closure.segIDs);
+        let havesegs = [];
         if (segs.length!=closure.closure.segIDs.length)
         {
+            let missing = [];
             if (segs.length==0)
             {
                 WMEAC.csvAddLog("No segment found: " + closure.closure.comment + "(" + closure.closure.reason + ")\n");
@@ -159,8 +161,15 @@ WMEAC.buildInlineClosureUI = function (closure, action)
             }
             else
             {
+                havesegs = segs.map(function(cv) { return cv.id; } );
+                for (let i=0; i<closure.closure.segIDs.length; i++) {
+                    const si = closure.closure.segIDs[i];
+                    if (!havesegs.includes(si)) {
+                        missing.push(si);
+                    }
+                }
                 WMEAC.csvAddLog("Partial selection (" + segs.length + "/" + closure.closure.segIDs.length + "): " + closure.closure.comment + "(" + closure.closure.reason + ")\n");
-                WMEAC.setCSVMiniLog(closure, "Partial selection: " + segs.length + "/" + closure.closure.segIDs.length, 2);
+                WMEAC.setCSVMiniLog(closure, "Missing: " + missing.join(",") + " Partial: " + segs.length + "/" + closure.closure.segIDs.length, 2);
             }
             alert ("Warning: missing segments.\nFound " + segs.length + "/" + closure.closure.segIDs.length + " segment(s)");
         }
@@ -171,7 +180,9 @@ WMEAC.buildInlineClosureUI = function (closure, action)
         }
         if (segs.length!=0)
         {
-            const ids = closure.closure.segIDs.map((s) => Number(s));
+            let ids;
+            if (havesegs.length > 0) { ids = havesegs; }
+            else { ids = closure.closure.segIDs.map((s) => Number(s)); }
             const selection = { ids, objectType: 'segment' };
             WMEAC.wmeSDK.Editing.setSelection( { selection } );
             await WMEAC.waitSelectionReady();
@@ -271,20 +282,17 @@ WMEAC.csvCheckAllSegments = function (i)
         // check segments
         
         // catch window tile
-        var c = OpenLayers.Layer.SphericalMercator.forwardMercator(currentClosure.closure.lonlat.lon, currentClosure.closure.lonlat.lat);
-        var b = W.map.calculateBounds();
-        var b1 = new OpenLayers.Bounds(b[0],b[1],b[2],b[3]);
-        b1 = b1.transform(new OpenLayers.Projection("EPSG:4326"), W.map.getProjectionObject());
-        var zoomRatio = Math.pow(2, WMEAC.wmeSDK.Map.getZoomLevel() - currentClosure.closure.zoom);
-        var w = b1.getWidth()*1.7*zoomRatio;
-        var h = b1.getHeight()*1.7*zoomRatio;
+        let c = turf.toMercator(turf.point([currentClosure.closure.lonlat.lon, currentClosure.closure.lonlat.lat])).geometry.coordinates;
+        let b1 = turf.bbox(turf.toMercator(turf.bboxPolygon(WMEAC.wmeSDK.Map.getMapExtent())), { recompute: true });
+        let zoomRatio = Math.pow(2, WMEAC.wmeSDK.Map.getZoomLevel() - currentClosure.closure.zoom);
+        let w = (b1[2] - b1[0])*1.7*zoomRatio;
+        let h = (b1[3] - b1[1])*1.7*zoomRatio;
 
-        var tileBounds = new OpenLayers.Bounds(c.lon - w / 2, c.lat - h / 2, c.lon + w / 2, c.lat + h / 2);
-        tileBounds=tileBounds.transform(W.map.getProjectionObject(), new OpenLayers.Projection("EPSG:4326")).toBBOX();
+        let tileBounds = turf.bbox(turf.toWgs84(turf.bboxPolygon([c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2])), { recompute: true }).join(",");
         
-        var roadTypes = (WMEAC.zoomToRoadType(currentClosure.closure.zoom)==-1?_.range(1, 22):WMEAC.zoomToRoadType(currentClosure.closure.zoom));
+        let roadTypes = (WMEAC.zoomToRoadType(currentClosure.closure.zoom)==-1?_.range(1, 22):WMEAC.zoomToRoadType(currentClosure.closure.zoom));
         
-        var req = new XMLHttpRequest();
+        let req = new XMLHttpRequest();
         
         req.open('GET', document.location.protocol + '//' + document.location.host + W.Config.api_base + '/Features?roadTypes=' + roadTypes.join('%2C') + '&problemFilter=0&mapUpdateRequestFilter=0&roadClosures=true&userAreas=false&managedAreas=false&majorTrafficEvents=false&bbox=' + encodeURIComponent(tileBounds) + '&language=en', true);
         req.onreadystatechange = function (e) {
